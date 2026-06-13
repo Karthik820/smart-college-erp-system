@@ -34,6 +34,9 @@ public class StudentProfileDTO {
     @NotNull(message = "Academic Year ID is required")
     private Long academicYearId;
 
+    @NotNull(message = "Course (Program) ID is required")
+    private Long courseId;
+
     private LocalDate dob;
     private String gender;
     private String address;
@@ -66,6 +69,8 @@ public class StudentProfileDTO {
     public void setSemesterId(Long semesterId) { this.semesterId = semesterId; }
     public Long getAcademicYearId() { return academicYearId; }
     public void setAcademicYearId(Long academicYearId) { this.academicYearId = academicYearId; }
+    public Long getCourseId() { return courseId; }
+    public void setCourseId(Long courseId) { this.courseId = courseId; }
     public LocalDate getDob() { return dob; }
     public void setDob(LocalDate dob) { this.dob = dob; }
     public String getGender() { return gender; }

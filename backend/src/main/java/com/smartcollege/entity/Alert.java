@@ -4,7 +4,7 @@ import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "alerts")
+@Table(name = "parent_alerts")
 public class Alert {
 
     @Id
@@ -17,7 +17,7 @@ public class Alert {
 
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "subject_id", nullable = false)
-    private Course subject;
+    private Subject subject;
 
     @Column(name = "attendance_percentage", nullable = false)
     private Double attendancePercentage;
@@ -47,8 +47,8 @@ public class Alert {
     public void setId(Long id) { this.id = id; }
     public User getStudent() { return student; }
     public void setStudent(User student) { this.student = student; }
-    public Course getSubject() { return subject; }
-    public void setSubject(Course subject) { this.subject = subject; }
+    public Subject getSubject() { return subject; }
+    public void setSubject(Subject subject) { this.subject = subject; }
     public Double getAttendancePercentage() { return attendancePercentage; }
     public void setAttendancePercentage(Double attendancePercentage) { this.attendancePercentage = attendancePercentage; }
     public String getStatus() { return status; }

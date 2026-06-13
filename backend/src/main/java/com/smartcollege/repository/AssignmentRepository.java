@@ -10,5 +10,6 @@ import java.util.List;
 public interface AssignmentRepository extends JpaRepository<Assignment, Long> {
     List<Assignment> findByFacultyId(Long facultyId);
     List<Assignment> findBySectionId(Long sectionId);
+    List<Assignment> findBySubjectId(Long subjectId);
 }
 

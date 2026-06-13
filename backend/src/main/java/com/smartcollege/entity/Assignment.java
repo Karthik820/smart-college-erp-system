@@ -21,7 +21,7 @@ public class Assignment {
 
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "subject_id", nullable = false)
-    private Course subject;
+    private Subject subject;
 
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "section_id", nullable = false)
@@ -31,9 +31,12 @@ public class Assignment {
     @JoinColumn(name = "faculty_id", nullable = false)
     private User faculty;
 
+    @Column(name = "file_path")
+    private String filePath;
+
     public Assignment() {}
 
-    public Assignment(Long id, String title, String description, LocalDateTime deadline, Course subject, Section section, User faculty) {
+    public Assignment(Long id, String title, String description, LocalDateTime deadline, Subject subject, Section section, User faculty, String filePath) {
         this.id = id;
         this.title = title;
         this.description = description;
@@ -41,6 +44,7 @@ public class Assignment {
         this.subject = subject;
         this.section = section;
         this.faculty = faculty;
+        this.filePath = filePath;
     }
 
     public Long getId() { return id; }
@@ -51,10 +55,12 @@ public class Assignment {
     public void setDescription(String description) { this.description = description; }
     public LocalDateTime getDeadline() { return deadline; }
     public void setDeadline(LocalDateTime deadline) { this.deadline = deadline; }
-    public Course getSubject() { return subject; }
-    public void setSubject(Course subject) { this.subject = subject; }
+    public Subject getSubject() { return subject; }
+    public void setSubject(Subject subject) { this.subject = subject; }
     public Section getSection() { return section; }
     public void setSection(Section section) { this.section = section; }
     public User getFaculty() { return faculty; }
     public void setFaculty(User faculty) { this.faculty = faculty; }
+    public String getFilePath() { return filePath; }
+    public void setFilePath(String filePath) { this.filePath = filePath; }
 }

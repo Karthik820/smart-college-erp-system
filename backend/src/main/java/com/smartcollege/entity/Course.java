@@ -11,28 +11,23 @@ public class Course {
     private Long id;
 
     @Column(nullable = false)
-    private String name; // e.g. "Data Structures"
+    private String name; // e.g. "Bachelor of Engineering in CSE"
 
     @Column(nullable = false, unique = true)
-    private String code; // e.g. "CS301"
+    private String code; // e.g. "BE-CSE"
 
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "department_id", nullable = false)
     private Department department;
 
-    @ManyToOne(fetch = FetchType.EAGER)
-    @JoinColumn(name = "semester_id", nullable = false)
-    private Semester semester;
-
     public Course() {
     }
 
-    public Course(Long id, String name, String code, Department department, Semester semester) {
+    public Course(Long id, String name, String code, Department department) {
         this.id = id;
         this.name = name;
         this.code = code;
         this.department = department;
-        this.semester = semester;
     }
 
     public Long getId() { return id; }
@@ -46,7 +41,4 @@ public class Course {
 
     public Department getDepartment() { return department; }
     public void setDepartment(Department department) { this.department = department; }
-
-    public Semester getSemester() { return semester; }
-    public void setSemester(Semester semester) { this.semester = semester; }
 }

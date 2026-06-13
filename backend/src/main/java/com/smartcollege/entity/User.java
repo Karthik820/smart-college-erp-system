@@ -109,6 +109,6 @@ public class User implements UserDetails {
     @Override
     @JsonIgnore
     public boolean isEnabled() {
-        return true;
+        return accountNonLocked != null ? accountNonLocked : true;
     }
 }

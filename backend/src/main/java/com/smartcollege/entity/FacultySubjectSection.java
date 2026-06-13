@@ -18,7 +18,7 @@ public class FacultySubjectSection {
 
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "subject_id", nullable = false)
-    private Course subject;
+    private Subject subject;
 
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "section_id", nullable = false)
@@ -27,7 +27,7 @@ public class FacultySubjectSection {
     public FacultySubjectSection() {
     }
 
-    public FacultySubjectSection(User faculty, Course subject, Section section) {
+    public FacultySubjectSection(User faculty, Subject subject, Section section) {
         this.faculty = faculty;
         this.subject = subject;
         this.section = section;
@@ -39,8 +39,8 @@ public class FacultySubjectSection {
     public User getFaculty() { return faculty; }
     public void setFaculty(User faculty) { this.faculty = faculty; }
 
-    public Course getSubject() { return subject; }
-    public void setSubject(Course subject) { this.subject = subject; }
+    public Subject getSubject() { return subject; }
+    public void setSubject(Subject subject) { this.subject = subject; }
 
     public Section getSection() { return section; }
     public void setSection(Section section) { this.section = section; }

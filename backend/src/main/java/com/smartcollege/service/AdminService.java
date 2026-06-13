@@ -16,17 +16,23 @@ public class AdminService {
     private final SemesterRepository semesterRepository;
     private final DepartmentRepository departmentRepository;
     private final SectionRepository sectionRepository;
+    private final CourseRepository courseRepository;
+    private final SubjectRepository subjectRepository;
 
     public AdminService(CollegeRepository collegeRepository,
                         AcademicYearRepository academicYearRepository,
                         SemesterRepository semesterRepository,
                         DepartmentRepository departmentRepository,
-                        SectionRepository sectionRepository) {
+                        SectionRepository sectionRepository,
+                        CourseRepository courseRepository,
+                        SubjectRepository subjectRepository) {
         this.collegeRepository = collegeRepository;
         this.academicYearRepository = academicYearRepository;
         this.semesterRepository = semesterRepository;
         this.departmentRepository = departmentRepository;
         this.sectionRepository = sectionRepository;
+        this.courseRepository = courseRepository;
+        this.subjectRepository = subjectRepository;
     }
 
     // --- College Info Management ---
@@ -183,21 +189,27 @@ public class AdminService {
     }
 
     @Transactional
-    public Section createSection(Long departmentId, Section sec) {
+    public Section createSection(Long departmentId, Long courseId, Section sec) {
         Department dept = departmentRepository.findById(departmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Department not found"));
+        Course course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
         sec.setDepartment(dept);
+        sec.setCourse(course);
         return sectionRepository.save(sec);
     }
 
     @Transactional
-    public Section updateSection(Long id, Long departmentId, Section updated) {
+    public Section updateSection(Long id, Long departmentId, Long courseId, Section updated) {
         Section sec = sectionRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Section not found"));
         Department dept = departmentRepository.findById(departmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Department not found"));
+        Course course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
         sec.setName(updated.getName());
         sec.setDepartment(dept);
+        sec.setCourse(course);
         return sectionRepository.save(sec);
     }
 
@@ -207,5 +219,96 @@ public class AdminService {
             throw new ResourceNotFoundException("Section not found");
         }
         sectionRepository.deleteById(id);
+    }
+
+    // --- Course (Program) Management ---
+    public List<Course> getAllCourses() {
+        return courseRepository.findAll();
+    }
+
+    public Course getCourseById(Long id) {
+        return courseRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
+    }
+
+    @Transactional
+    public Course createCourse(Long departmentId, Course course) {
+        Department dept = departmentRepository.findById(departmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Department not found"));
+        course.setDepartment(dept);
+        return courseRepository.save(course);
+    }
+
+    @Transactional
+    public Course updateCourse(Long id, Long departmentId, Course updated) {
+        Course course = courseRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
+        Department dept = departmentRepository.findById(departmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Department not found"));
+        course.setName(updated.getName());
+        course.setCode(updated.getCode());
+        course.setDepartment(dept);
+        return courseRepository.save(course);
+    }
+
+    @Transactional
+    public void deleteCourse(Long id) {
+        if (!courseRepository.existsById(id)) {
+            throw new ResourceNotFoundException("Course not found");
+        }
+        courseRepository.deleteById(id);
+    }
+
+    // --- Subject Management ---
+    public List<Subject> getAllSubjects() {
+        return subjectRepository.findAll();
+    }
+
+    public Subject getSubjectById(Long id) {
+        return subjectRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Subject not found"));
+    }
+
+    @Transactional
+    public Subject createSubject(Long semesterId, Long courseId, Subject subject) {
+        Semester sem = semesterRepository.findById(semesterId)
+                .orElseThrow(() -> new ResourceNotFoundException("Semester not found"));
+        Course course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course (Program) not found"));
+        subject.setSemester(sem);
+        subject.setCourse(course);
+        return subjectRepository.save(subject);
+    }
+
+    @Transactional
+    public Subject updateSubject(Long id, Long semesterId, Long courseId, Subject updated) {
+        Subject subject = subjectRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Subject not found"));
+        Semester sem = semesterRepository.findById(semesterId)
+                .orElseThrow(() -> new ResourceNotFoundException("Semester not found"));
+        Course course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course (Program) not found"));
+        subject.setName(updated.getName());
+        subject.setCode(updated.getCode());
+        subject.setCredits(updated.getCredits());
+        subject.setSemester(sem);
+        subject.setCourse(course);
+        return subjectRepository.save(subject);
+    }
+
+    @Transactional
+    public void deleteSubject(Long id) {
+        if (!subjectRepository.existsById(id)) {
+            throw new ResourceNotFoundException("Subject not found");
+        }
+        subjectRepository.deleteById(id);
+    }
+
+    public List<Subject> getSubjectsByCourse(Long courseId) {
+        return subjectRepository.findByCourseId(courseId);
+    }
+
+    public List<Subject> getSubjectsByCourseAndSemester(Long courseId, Long semesterId) {
+        return subjectRepository.findByCourseIdAndSemesterId(courseId, semesterId);
     }
 }

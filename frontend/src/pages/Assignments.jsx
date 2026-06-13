@@ -15,7 +15,8 @@ const Assignments = () => {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [editingId, setEditingId] = useState(null);
-    const [formData, setFormData] = useState({ title: '', description: '', deadline: '' });
+    const [formData, setFormData] = useState({ title: '', description: '', deadline: '', subjectId: '', sectionId: '' });
+    const [myClasses, setMyClasses] = useState([]); // faculty/admin: assigned subject+section pairs
 
     const isFacultyOrAdmin = user?.role === 'FACULTY' || user?.role === 'ADMIN';
 
@@ -31,13 +32,21 @@ const Assignments = () => {
                 user?.role === 'STUDENT' ? api.get(`/submissions/student/${user.id}`) : Promise.resolve({ data: [] })
             ]);
             setAssignments(assnRes.data);
-            
+
             if (user?.role === 'STUDENT') {
                 const subMap = {};
                 subRes.data.forEach(sub => {
                     subMap[sub.assignment.id] = sub;
                 });
                 setSubmissions(subMap);
+            } else if (isFacultyOrAdmin) {
+                // Load the faculty's assigned subject/section pairs for the create form
+                try {
+                    const dashRes = await api.get('/dashboard/faculty');
+                    setMyClasses(dashRes.data.classesAssigned || []);
+                } catch {
+                    setMyClasses([]);
+                }
             }
         } catch (err) {
             toast.error('Failed to load assignments.');
@@ -52,19 +61,35 @@ const Assignments = () => {
             // Format datetime-local string
             const date = new Date(assignment.deadline);
             const formattedDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-            setFormData({ title: assignment.title, description: assignment.description, deadline: formattedDate });
+            setFormData({
+                title: assignment.title,
+                description: assignment.description,
+                deadline: formattedDate,
+                subjectId: assignment.subject?.id || '',
+                sectionId: assignment.section?.id || ''
+            });
         } else {
             setEditingId(null);
-            setFormData({ title: '', description: '', deadline: '' });
+            setFormData({ title: '', description: '', deadline: '', subjectId: '', sectionId: '' });
         }
         setIsModalOpen(true);
     };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (!formData.subjectId || !formData.sectionId) {
+            toast.error('Please select a class (subject/section) for this assignment.');
+            return;
+        }
         setIsSubmitting(true);
         try {
-            const payload = { ...formData, faculty: { id: user.id } };
+            const payload = {
+                title: formData.title,
+                description: formData.description,
+                deadline: formData.deadline,
+                subjectId: formData.subjectId,
+                sectionId: formData.sectionId
+            };
             if (editingId) {
                 await api.put(`/assignments/${editingId}`, payload);
                 toast.success('Assignment updated successfully!');
@@ -186,6 +211,29 @@ const Assignments = () => {
 
             <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingId ? "Edit Assignment" : "Add Assignment"}>
                 <form onSubmit={handleSubmit} className="space-y-4">
+                    <div>
+                        <label className="block text-sm font-medium text-gray-300 mb-1">Class (Subject / Section)</label>
+                        <select
+                            required
+                            value={formData.subjectId && formData.sectionId ? JSON.stringify({ subjectId: formData.subjectId, sectionId: formData.sectionId }) : ''}
+                            onChange={e => {
+                                if (!e.target.value) { setFormData({ ...formData, subjectId: '', sectionId: '' }); return; }
+                                const { subjectId, sectionId } = JSON.parse(e.target.value);
+                                setFormData({ ...formData, subjectId, sectionId });
+                            }}
+                            className="w-full bg-dark-900 border border-white/10 rounded-lg p-2.5 text-white focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+                        >
+                            <option value="">Select Subject / Section</option>
+                            {myClasses.map((c, i) => (
+                                <option key={i} value={JSON.stringify({ subjectId: c.subjectId, sectionId: c.sectionId })}>
+                                    {c.subjectCode} — {c.subjectName} ({c.sectionName})
+                                </option>
+                            ))}
+                        </select>
+                        {myClasses.length === 0 && (
+                            <p className="text-xs text-yellow-500/80 mt-1">No classes are allocated to you yet. Ask the admin to assign a subject/section.</p>
+                        )}
+                    </div>
                     <div>
                         <label className="block text-sm font-medium text-gray-300 mb-1">Title</label>
                         <input required type="text" value={formData.title} onChange={e => setFormData({...formData, title: e.target.value})} className="w-full bg-dark-900 border border-white/10 rounded-lg p-2.5 text-white focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all" />

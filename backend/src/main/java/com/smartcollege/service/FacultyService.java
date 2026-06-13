@@ -19,6 +19,7 @@ public class FacultyService {
     private final DepartmentRepository departmentRepository;
     private final CourseRepository courseRepository;
     private final SectionRepository sectionRepository;
+    private final SubjectRepository subjectRepository;
     private final FacultySubjectSectionRepository facultySubjectSectionRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuditLogService auditLogService;
@@ -28,6 +29,7 @@ public class FacultyService {
                           DepartmentRepository departmentRepository,
                           CourseRepository courseRepository,
                           SectionRepository sectionRepository,
+                          SubjectRepository subjectRepository,
                           FacultySubjectSectionRepository facultySubjectSectionRepository,
                           PasswordEncoder passwordEncoder,
                           AuditLogService auditLogService) {
@@ -36,6 +38,7 @@ public class FacultyService {
         this.departmentRepository = departmentRepository;
         this.courseRepository = courseRepository;
         this.sectionRepository = sectionRepository;
+        this.subjectRepository = subjectRepository;
         this.facultySubjectSectionRepository = facultySubjectSectionRepository;
         this.passwordEncoder = passwordEncoder;
         this.auditLogService = auditLogService;
@@ -152,7 +155,7 @@ public class FacultyService {
             throw new BadRequestException("User must have the role of FACULTY");
         }
 
-        Course subject = courseRepository.findById(subjectId)
+        Subject subject = subjectRepository.findById(subjectId)
                 .orElseThrow(() -> new ResourceNotFoundException("Subject not found"));
 
         Section section = sectionRepository.findById(sectionId)
@@ -185,5 +188,18 @@ public class FacultyService {
                 .orElseThrow(() -> new ResourceNotFoundException("Allocation not found"));
         facultySubjectSectionRepository.delete(allocation);
         auditLogService.log("ADMIN", "FACULTY_ALLOCATION_REMOVED", "Removed allocation ID: " + assignmentId, null);
+    }
+
+    @Transactional
+    public void setFacultyStatus(Long profileId, Boolean enabled) {
+        FacultyProfile profile = facultyProfileRepository.findById(profileId)
+                .orElseThrow(() -> new ResourceNotFoundException("Faculty Profile not found"));
+        User user = profile.getUser();
+        if (user != null) {
+            user.setAccountNonLocked(enabled);
+            userRepository.save(user);
+            auditLogService.log("ADMIN", enabled ? "FACULTY_ACTIVATED" : "FACULTY_DISABLED", 
+                    "Updated faculty EmployeeID: " + profile.getEmployeeId() + " status to enabled=" + enabled, null);
+        }
     }
 }

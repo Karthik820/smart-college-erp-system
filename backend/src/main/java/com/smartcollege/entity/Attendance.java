@@ -2,46 +2,61 @@ package com.smartcollege.entity;
 
 import jakarta.persistence.*;
 import java.time.LocalDate;
+import java.time.LocalTime;
 
 @Entity
 @Table(name = "attendance")
 public class Attendance {
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @ManyToOne(fetch = FetchType.EAGER)
-    @JoinColumn(name = "student_id", nullable = false)
-    private User student;
+    @JoinColumn(name = "subject_id", nullable = false)
+    private Subject subject;
 
     @ManyToOne(fetch = FetchType.EAGER)
-    @JoinColumn(name = "subject_id", nullable = false)
-    private Course subject;
+    @JoinColumn(name = "section_id", nullable = false)
+    private Section section;
+
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "faculty_id", nullable = false)
+    private User faculty;
 
     @Column(nullable = false)
     private LocalDate date;
 
     @Column(nullable = false)
-    private String status; // PRESENT or ABSENT
+    private LocalTime time;
 
-    public Attendance() {}
+    public Attendance() {
+    }
 
-    public Attendance(Long id, User student, Course subject, LocalDate date, String status) {
+    public Attendance(Long id, Subject subject, Section section, User faculty, LocalDate date, LocalTime time) {
         this.id = id;
-        this.student = student;
         this.subject = subject;
+        this.section = section;
+        this.faculty = faculty;
         this.date = date;
-        this.status = status;
+        this.time = time;
     }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
-    public User getStudent() { return student; }
-    public void setStudent(User student) { this.student = student; }
-    public Course getSubject() { return subject; }
-    public void setSubject(Course subject) { this.subject = subject; }
+
+    public Subject getSubject() { return subject; }
+    public void setSubject(Subject subject) { this.subject = subject; }
+
+    public Section getSection() { return section; }
+    public void setSection(Section section) { this.section = section; }
+
+    public User getFaculty() { return faculty; }
+    public void setFaculty(User faculty) { this.faculty = faculty; }
+
     public LocalDate getDate() { return date; }
     public void setDate(LocalDate date) { this.date = date; }
-    public String getStatus() { return status; }
-    public void setStatus(String status) { this.status = status; }
+
+    public LocalTime getTime() { return time; }
+    public void setTime(LocalTime time) { this.time = time; }
 }

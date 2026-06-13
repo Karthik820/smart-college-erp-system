@@ -10,15 +10,14 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.stream.Collectors;
 
 @Service
 public class AlertService {
 
     private final AlertRepository alertRepository;
     private final StudentProfileRepository studentProfileRepository;
-    private final AttendanceRepository attendanceRepository;
-    private final CourseRepository courseRepository;
+    private final AttendanceRecordRepository attendanceRecordRepository;
+    private final SubjectRepository subjectRepository;
     private final FacultySubjectSectionRepository facultySubjectSectionRepository;
     private final NotificationService notificationService;
     private final TwilioService twilioService;
@@ -26,16 +25,16 @@ public class AlertService {
 
     public AlertService(AlertRepository alertRepository,
                         StudentProfileRepository studentProfileRepository,
-                        AttendanceRepository attendanceRepository,
-                        CourseRepository courseRepository,
+                        AttendanceRecordRepository attendanceRecordRepository,
+                        SubjectRepository subjectRepository,
                         FacultySubjectSectionRepository facultySubjectSectionRepository,
                         NotificationService notificationService,
                         TwilioService twilioService,
                         AuditLogService auditLogService) {
         this.alertRepository = alertRepository;
         this.studentProfileRepository = studentProfileRepository;
-        this.attendanceRepository = attendanceRepository;
-        this.courseRepository = courseRepository;
+        this.attendanceRecordRepository = attendanceRecordRepository;
+        this.subjectRepository = subjectRepository;
         this.facultySubjectSectionRepository = facultySubjectSectionRepository;
         this.notificationService = notificationService;
         this.twilioService = twilioService;
@@ -44,7 +43,7 @@ public class AlertService {
 
     @Transactional
     public void evaluateAttendanceAlert(Long studentUserId, Long subjectId) {
-        List<Attendance> records = attendanceRepository.findByStudentIdAndSubjectId(studentUserId, subjectId);
+        List<AttendanceRecord> records = attendanceRecordRepository.findByStudentIdAndAttendanceSubjectId(studentUserId, subjectId);
         if (records.isEmpty()) {
             return;
         }
@@ -56,7 +55,7 @@ public class AlertService {
         StudentProfile studentProfile = studentProfileRepository.findByUserId(studentUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("Student profile not found for user: " + studentUserId));
 
-        Course subject = courseRepository.findById(subjectId)
+        Subject subject = subjectRepository.findById(subjectId)
                 .orElseThrow(() -> new ResourceNotFoundException("Subject not found: " + subjectId));
 
         Optional<Alert> existingAlert = alertRepository.findByStudentIdAndSubjectId(studentUserId, subjectId);
@@ -78,16 +77,18 @@ public class AlertService {
                 alert.setParentCallInitiated(false);
 
                 // Notify assigned faculty members
-                List<FacultySubjectSection> assignments = facultySubjectSectionRepository
-                        .findBySectionId(studentProfile.getSection().getId());
-                for (FacultySubjectSection assignment : assignments) {
-                    if (assignment.getSubject().getId().equals(subjectId)) {
-                        notificationService.createNotification(
-                                assignment.getFaculty(),
-                                "Low Attendance Defaulter Flagged",
-                                "Student " + studentProfile.getFullName() + " (" + studentProfile.getUsn() +
-                                        ") has dropped to " + String.format("%.2f", percentage) + "% in " + subject.getName()
-                        );
+                if (studentProfile.getSection() != null) {
+                    List<FacultySubjectSection> assignments = facultySubjectSectionRepository
+                            .findBySectionId(studentProfile.getSection().getId());
+                    for (FacultySubjectSection assignment : assignments) {
+                        if (assignment.getSubject().getId().equals(subjectId)) {
+                            notificationService.createNotification(
+                                    assignment.getFaculty(),
+                                    "Low Attendance Defaulter Flagged",
+                                    "Student " + studentProfile.getFullName() + " (" + studentProfile.getUsn() +
+                                            ") has dropped to " + String.format("%.2f", percentage) + "% in " + subject.getName()
+                            );
+                        }
                     }
                 }
             }
@@ -112,16 +113,17 @@ public class AlertService {
         List<Alert> facultyAlerts = new ArrayList<>();
 
         for (Alert alert : allAlerts) {
-            // Find student profile to verify their section
             Optional<StudentProfile> profileOpt = studentProfileRepository.findByUserId(alert.getStudent().getId());
             if (profileOpt.isPresent()) {
                 StudentProfile student = profileOpt.get();
-                boolean matches = assignments.stream().anyMatch(a ->
-                        a.getSection().getId().equals(student.getSection().getId()) &&
-                        a.getSubject().getId().equals(alert.getSubject().getId())
-                );
-                if (matches) {
-                    facultyAlerts.add(alert);
+                if (student.getSection() != null) {
+                    boolean matches = assignments.stream().anyMatch(a ->
+                            a.getSection().getId().equals(student.getSection().getId()) &&
+                            a.getSubject().getId().equals(alert.getSubject().getId())
+                    );
+                    if (matches) {
+                        facultyAlerts.add(alert);
+                    }
                 }
             }
         }
@@ -136,7 +138,6 @@ public class AlertService {
         StudentProfile student = studentProfileRepository.findByUserId(alert.getStudent().getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Student profile not found"));
 
-        // Simulate Sending Warning Email / Notification
         String subject = "URGENT: Low Attendance Warning";
         String body = "Dear " + student.getFullName() + ",\n\n" +
                 "Your attendance in subject " + alert.getSubject().getName() + " is currently " +
@@ -199,8 +200,6 @@ public class AlertService {
         }
 
         String parentPhone = student.getParentPhone();
-        
-        // standard Twilio demo voice XML URL for recording playback
         String twimlUrl = "https://demo.twilio.com/docs/voice.xml"; 
 
         twilioService.makeCall(parentPhone, twimlUrl);

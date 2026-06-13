@@ -8,9 +8,15 @@ import com.smartcollege.repository.*;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 @Service
 public class StudentService {
@@ -18,6 +24,7 @@ public class StudentService {
     private final StudentProfileRepository studentProfileRepository;
     private final UserRepository userRepository;
     private final DepartmentRepository departmentRepository;
+    private final CourseRepository courseRepository;
     private final SectionRepository sectionRepository;
     private final SemesterRepository semesterRepository;
     private final AcademicYearRepository academicYearRepository;
@@ -27,6 +34,7 @@ public class StudentService {
     public StudentService(StudentProfileRepository studentProfileRepository,
                           UserRepository userRepository,
                           DepartmentRepository departmentRepository,
+                          CourseRepository courseRepository,
                           SectionRepository sectionRepository,
                           SemesterRepository semesterRepository,
                           AcademicYearRepository academicYearRepository,
@@ -35,6 +43,7 @@ public class StudentService {
         this.studentProfileRepository = studentProfileRepository;
         this.userRepository = userRepository;
         this.departmentRepository = departmentRepository;
+        this.courseRepository = courseRepository;
         this.sectionRepository = sectionRepository;
         this.semesterRepository = semesterRepository;
         this.academicYearRepository = academicYearRepository;
@@ -75,6 +84,8 @@ public class StudentService {
                 .orElseThrow(() -> new ResourceNotFoundException("Semester not found"));
         AcademicYear ay = academicYearRepository.findById(dto.getAcademicYearId())
                 .orElseThrow(() -> new ResourceNotFoundException("Academic Year not found"));
+        Course course = courseRepository.findById(dto.getCourseId())
+                .orElseThrow(() -> new ResourceNotFoundException("Course (Program) not found"));
 
         // Create User
         User user = new User();
@@ -98,6 +109,7 @@ public class StudentService {
         profile.setSection(sec);
         profile.setSemester(sem);
         profile.setAcademicYear(ay);
+        profile.setCourse(course);
         profile.setDob(dto.getDob());
         profile.setGender(dto.getGender());
         profile.setAddress(dto.getAddress());
@@ -133,6 +145,8 @@ public class StudentService {
                 .orElseThrow(() -> new ResourceNotFoundException("Semester not found"));
         AcademicYear ay = academicYearRepository.findById(dto.getAcademicYearId())
                 .orElseThrow(() -> new ResourceNotFoundException("Academic Year not found"));
+        Course course = courseRepository.findById(dto.getCourseId())
+                .orElseThrow(() -> new ResourceNotFoundException("Course (Program) not found"));
 
         // Update User credentials
         User user = profile.getUser();
@@ -154,6 +168,7 @@ public class StudentService {
         profile.setSection(sec);
         profile.setSemester(sem);
         profile.setAcademicYear(ay);
+        profile.setCourse(course);
         profile.setDob(dto.getDob());
         profile.setGender(dto.getGender());
         profile.setAddress(dto.getAddress());
@@ -188,5 +203,123 @@ public class StudentService {
         }
         auditLogService.log("ADMIN", "STUDENT_BULK_IMPORT", "Imported " + dtos.size() + " students successfully", null);
         return imported;
+    }
+
+    // --- Bulk Import Parsing Logic ---
+
+    public List<StudentProfileDTO> parseImportFile(InputStream is, String filename) {
+        List<StudentProfileDTO> dtos = new ArrayList<>();
+        try {
+            if (filename != null && (filename.endsWith(".xlsx") || filename.endsWith(".xls"))) {
+                // Parse Excel using POI
+                org.apache.poi.ss.usermodel.Workbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(is);
+                org.apache.poi.ss.usermodel.Sheet sheet = workbook.getSheetAt(0);
+                for (int i = 1; i <= sheet.getLastRowNum(); i++) {
+                    org.apache.poi.ss.usermodel.Row row = sheet.getRow(i);
+                    if (row == null) continue;
+                    
+                    String usn = getCellValue(row.getCell(0));
+                    String name = getCellValue(row.getCell(1));
+                    String email = getCellValue(row.getCell(2));
+                    String phone = getCellValue(row.getCell(3));
+                    String deptCode = getCellValue(row.getCell(4));
+                    String semStr = getCellValue(row.getCell(5));
+                    String secName = getCellValue(row.getCell(6));
+                    
+                    if (usn.isBlank() || name.isBlank() || email.isBlank()) continue;
+                    
+                    dtos.add(mapImportedRowToDTO(usn, name, email, phone, deptCode, semStr, secName));
+                }
+                workbook.close();
+            } else {
+                // Parse CSV
+                BufferedReader br = new BufferedReader(new InputStreamReader(is));
+                String line;
+                boolean header = true;
+                while ((line = br.readLine()) != null) {
+                    if (header) {
+                        header = false;
+                        continue;
+                    }
+                    String[] parts = line.split(",");
+                    if (parts.length >= 7) {
+                        String usn = parts[0].trim();
+                        String name = parts[1].trim();
+                        String email = parts[2].trim();
+                        String phone = parts[3].trim();
+                        String deptCode = parts[4].trim();
+                        String semStr = parts[5].trim();
+                        String secName = parts[6].trim();
+                        
+                        if (usn.isEmpty() || name.isEmpty() || email.isEmpty()) continue;
+                        dtos.add(mapImportedRowToDTO(usn, name, email, phone, deptCode, semStr, secName));
+                    }
+                }
+            }
+        } catch (Exception e) {
+            throw new BadRequestException("Failed to parse student import file: " + e.getMessage());
+        }
+        return dtos;
+    }
+
+    private String getCellValue(org.apache.poi.ss.usermodel.Cell cell) {
+        if (cell == null) return "";
+        switch (cell.getCellType()) {
+            case STRING: return cell.getStringCellValue().trim();
+            case NUMERIC: 
+                if (org.apache.poi.ss.usermodel.DateUtil.isCellDateFormatted(cell)) {
+                    return cell.getDateCellValue().toString();
+                }
+                return String.valueOf((int) cell.getNumericCellValue());
+            case BOOLEAN: return String.valueOf(cell.getBooleanCellValue());
+            default: return "";
+        }
+    }
+
+    private StudentProfileDTO mapImportedRowToDTO(String usn, String name, String email, String phone, String deptCode, String semStr, String secName) {
+        AcademicYear activeAy = academicYearRepository.findAll().stream()
+                .filter(AcademicYear::getActive)
+                .findFirst()
+                .orElseThrow(() -> new BadRequestException("No active Academic Year configured for importing students"));
+
+        Department dept = departmentRepository.findByCode(deptCode)
+                .orElseThrow(() -> new BadRequestException("Department code '" + deptCode + "' not found"));
+
+        Course course = courseRepository.findByDepartmentId(dept.getId()).stream()
+                .findFirst()
+                .orElseThrow(() -> new BadRequestException("No program Course seeded for department " + dept.getCode()));
+
+        int semNum;
+        try {
+            semNum = Integer.parseInt(semStr.replaceAll("[^0-9]", ""));
+        } catch (NumberFormatException e) {
+            throw new BadRequestException("Invalid semester value: '" + semStr + "'");
+        }
+        Semester sem = semesterRepository.findAll().stream()
+                .filter(s -> s.getNumber() == semNum)
+                .findFirst()
+                .orElseThrow(() -> new BadRequestException("Semester number " + semNum + " not found"));
+
+        Section sec = sectionRepository.findByDepartmentId(dept.getId()).stream()
+                .filter(s -> s.getName().equalsIgnoreCase(secName) || s.getName().equalsIgnoreCase("Section " + secName) || s.getName().toLowerCase().endsWith(secName.toLowerCase()))
+                .findFirst()
+                .orElseThrow(() -> new BadRequestException("Section '" + secName + "' not found under department " + dept.getCode()));
+
+        StudentProfileDTO dto = new StudentProfileDTO();
+        dto.setUsn(usn);
+        dto.setFullName(name);
+        dto.setEmail(email);
+        dto.setPhone(phone);
+        dto.setDepartmentId(dept.getId());
+        dto.setCourseId(course.getId());
+        dto.setSemesterId(sem.getId());
+        dto.setSectionId(sec.getId());
+        dto.setAcademicYearId(activeAy.getId());
+        dto.setGender("MALE");
+        dto.setAddress("Campus Dormitory");
+        dto.setDob(LocalDate.of(2005, 1, 1));
+        dto.setAdmissionNumber("ADM-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+        
+        return dto;
     }
 }

@@ -1,7 +1,11 @@
 import axios from 'axios';
 
+// API base URL is configurable at build time via VITE_API_BASE_URL.
+// Falls back to the local backend for development.
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api/v1';
+
 const api = axios.create({
-    baseURL: 'http://localhost:8080/api/v1',
+    baseURL: API_BASE_URL,
 });
 
 api.interceptors.request.use((config) => {
@@ -28,7 +32,7 @@ api.interceptors.response.use(
                     const refreshToken = userObj.refreshToken;
                     if (refreshToken) {
                         // Request new token
-                        const res = await axios.post('http://localhost:8080/api/v1/auth/refresh', {
+                        const res = await axios.post(`${API_BASE_URL}/auth/refresh`, {
                             refreshToken: refreshToken
                         });
                         const { token, refreshToken: newRefreshToken } = res.data;

@@ -39,6 +39,7 @@ const Admin = () => {
   const [faculties, setFaculties] = useState([]);
   const [allocations, setAllocations] = useState([]);
   const [courses, setCourses] = useState([]);
+  const [subjects, setSubjects] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
 
   // Form States
@@ -50,7 +51,7 @@ const Admin = () => {
   const [ayForm, setAyForm] = useState({ name: '', startDate: '', endDate: '', active: true });
   const [semForm, setSemForm] = useState({ name: '', number: 1, active: true });
   const [deptForm, setDeptForm] = useState({ name: '', code: '' });
-  const [secForm, setSecForm] = useState({ name: '', departmentId: '' });
+  const [secForm, setSecForm] = useState({ name: '', departmentId: '', courseId: '' });
   const [allocForm, setAllocForm] = useState({ facultyUserId: '', subjectId: '', sectionId: '' });
   const [studentForm, setStudentForm] = useState({
     usn: '', fullName: '', email: '', phone: '', parentName: '', parentPhone: '',
@@ -93,6 +94,8 @@ const Admin = () => {
         setSections(resSec.data);
         const resDept = await api.get('/admin/departments');
         setDepartments(resDept.data);
+        const resCourses = await api.get('/admin/courses');
+        setCourses(resCourses.data);
       } else if (activeTab === 'students') {
         const res = await api.get('/admin/students');
         setStudents(res.data);
@@ -117,39 +120,11 @@ const Admin = () => {
         setFaculties(resFac.data);
         const resSec = await api.get('/admin/sections');
         setSections(resSec.data);
-        // We'll also fetch courses/subjects
-        const resCourses = await api.get('/admin/departments'); // We'll fetch all courses from a custom API or direct
-        // Let's create subjects fetch: we can create subjects API or get from mock
-        const coursesRes = await api.get('/users?role=FACULTY'); // Let's grab available subjects
-        // We will mock course fetching or load courses from backend
-        // Wait, does backend have Course repository? Yes, courseRepository.findAll(). Let's check how to load courses.
-        // We can expose a GET /admin/courses or load them. Let's make sure we fetch courses.
-        // Oh, let's see. In V1__Initial_Schema.sql, there is a courses table. Let's see if we created a CourseRepository. Yes.
-        // But did we create an endpoint to list courses? In AdminController, there is no direct courses GET list!
-        // Wait! Let's check if we need to add a Course list endpoint in AdminController. Yes!
-        // In AdminController, let's check: did we add GET /admin/courses? No, we didn't!
-        // Let's add GET /admin/courses in AdminController.
-        // Wait, we can fetch all courses using a simple repository find all or get from dynamic list.
-        // Let's look at what endpoints are exposed. I will check in AdminController. It doesn't have course listing.
-        // Let's make sure we add it. For now, let's fetch courses from `/admin/departments` or write a quick endpoint.
-        // Actually, we can get courses easily. Let's write code assuming `/admin/courses` exists, and we'll add it to AdminController.
-        try {
-          const resC = await api.get('/admin/courses');
-          setCourses(resC.data);
-        } catch (e) {
-          // Fallback if not added yet
-          setCourses([]);
-        }
+        const resSubjects = await api.get('/admin/subjects');
+        setSubjects(resSubjects.data);
       } else if (activeTab === 'audit-logs') {
-        // Fetch audit logs. Wait, does backend have AuditLog controller?
-        // Let's verify. There is AuditLogService but did we expose GET /api/v1/admin/audit-logs?
-        // Yes, we will add it to AdminController. Let's load it from /admin/audit-logs.
-        try {
-          const res = await api.get('/admin/audit-logs');
-          setAuditLogs(res.data);
-        } catch (err) {
-          setAuditLogs([]);
-        }
+        const res = await api.get('/admin/audit-logs');
+        setAuditLogs(res.data);
       }
     } catch (err) {
       toast.error('Failed to load tab data.');
@@ -216,8 +191,8 @@ const Admin = () => {
         if (editingId) await api.put(`/admin/departments/${editingId}`, deptForm);
         else await api.post('/admin/departments', deptForm);
       } else if (modalType === 'sec') {
-        if (editingId) await api.put(`/admin/sections/${editingId}?departmentId=${secForm.departmentId}`, secForm);
-        else await api.post(`/admin/sections?departmentId=${secForm.departmentId}`, secForm);
+        if (editingId) await api.put(`/admin/sections/${editingId}?departmentId=${secForm.departmentId}&courseId=${secForm.courseId}`, secForm);
+        else await api.post(`/admin/sections?departmentId=${secForm.departmentId}&courseId=${secForm.courseId}`, secForm);
       } else if (modalType === 'student') {
         if (editingId) await api.put(`/admin/students/${editingId}`, studentForm);
         else await api.post('/admin/students', studentForm);
@@ -302,7 +277,7 @@ const Admin = () => {
     } else if (type === 'dept') {
       setDeptForm(data ? { name: data.name, code: data.code } : { name: '', code: '' });
     } else if (type === 'sec') {
-      setSecForm(data ? { name: data.name, departmentId: data.department?.id } : { name: '', departmentId: '' });
+      setSecForm(data ? { name: data.name, departmentId: data.department?.id, courseId: data.course?.id || '' } : { name: '', departmentId: '', courseId: '' });
     } else if (type === 'alloc') {
       setAllocForm({ facultyUserId: '', subjectId: '', sectionId: '' });
     } else if (type === 'student') {
@@ -900,6 +875,13 @@ const Admin = () => {
                       {departments.map(d => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
                     </select>
                   </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Course (Program)</label>
+                    <select required value={secForm.courseId} onChange={e => setSecForm({...secForm, courseId: e.target.value})} className="w-full bg-[#111] border border-white/10 rounded-xl p-3 text-sm text-white focus:outline-none">
+                      <option value="">Select Course</option>
+                      {courses.map(c => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
+                    </select>
+                  </div>
                 </>
               )}
 
@@ -921,11 +903,10 @@ const Admin = () => {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Subject (Course)</label>
+                    <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Subject</label>
                     <select required value={allocForm.subjectId} onChange={e => setAllocForm({...allocForm, subjectId: e.target.value})} className="w-full bg-[#111] border border-white/10 rounded-xl p-3 text-sm text-white focus:outline-none">
                       <option value="">Select Subject</option>
-                      {courses.map(c => <option key={c.id} value={c.id}>{c.code} - {c.name}</option>)}
-                      {courses.length === 0 && <option value="1">CSE301 - Data Structures (Demo)</option>}
+                      {subjects.map(s => <option key={s.id} value={s.id}>{s.code} - {s.name}</option>)}
                     </select>
                   </div>
                 </>

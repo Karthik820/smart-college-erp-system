@@ -29,9 +29,12 @@ public class Submission {
     @Column(columnDefinition = "TEXT")
     private String comments;
 
+    @Column(name = "file_path")
+    private String filePath;
+
     public Submission() {}
 
-    public Submission(Long id, User student, Assignment assignment, String status, LocalDateTime submissionDate, String grade, String comments) {
+    public Submission(Long id, User student, Assignment assignment, String status, LocalDateTime submissionDate, String grade, String comments, String filePath) {
         this.id = id;
         this.student = student;
         this.assignment = assignment;
@@ -39,14 +42,7 @@ public class Submission {
         this.submissionDate = submissionDate;
         this.grade = grade;
         this.comments = comments;
-    }
-
-    public Submission(Long id, User student, Assignment assignment, String status, LocalDateTime submissionDate) {
-        this.id = id;
-        this.student = student;
-        this.assignment = assignment;
-        this.status = status;
-        this.submissionDate = submissionDate;
+        this.filePath = filePath;
     }
 
     public Long getId() { return id; }
@@ -63,4 +59,6 @@ public class Submission {
     public void setGrade(String grade) { this.grade = grade; }
     public String getComments() { return comments; }
     public void setComments(String comments) { this.comments = comments; }
+    public String getFilePath() { return filePath; }
+    public void setFilePath(String filePath) { this.filePath = filePath; }
 }

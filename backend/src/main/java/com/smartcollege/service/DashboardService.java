@@ -22,6 +22,7 @@ public class DashboardService {
     private final AlertRepository alertRepository;
     private final EventRepository eventRepository;
     private final AttendanceRepository attendanceRepository;
+    private final AttendanceRecordRepository attendanceRecordRepository;
     private final AttendanceService attendanceService;
 
     public DashboardService(UserRepository userRepository,
@@ -35,6 +36,7 @@ public class DashboardService {
                             AlertRepository alertRepository,
                             EventRepository eventRepository,
                             AttendanceRepository attendanceRepository,
+                            AttendanceRecordRepository attendanceRecordRepository,
                             AttendanceService attendanceService) {
         this.userRepository = userRepository;
         this.studentProfileRepository = studentProfileRepository;
@@ -47,6 +49,7 @@ public class DashboardService {
         this.alertRepository = alertRepository;
         this.eventRepository = eventRepository;
         this.attendanceRepository = attendanceRepository;
+        this.attendanceRecordRepository = attendanceRecordRepository;
         this.attendanceService = attendanceService;
     }
 
@@ -58,12 +61,12 @@ public class DashboardService {
         long totalDepts = departmentRepository.count();
         long placementCount = placementRepository.count();
 
-        // Calculate global attendance percentage
-        List<Attendance> allAttendance = attendanceRepository.findAll();
+        // Calculate global attendance percentage from attendance records
+        List<AttendanceRecord> allRecords = attendanceRecordRepository.findAll();
         double globalAttendance = 100.0;
-        if (!allAttendance.isEmpty()) {
-            long present = allAttendance.stream().filter(a -> "PRESENT".equalsIgnoreCase(a.getStatus())).count();
-            globalAttendance = ((double) present / allAttendance.size()) * 100.0;
+        if (!allRecords.isEmpty()) {
+            long present = allRecords.stream().filter(r -> "PRESENT".equalsIgnoreCase(r.getStatus())).count();
+            globalAttendance = ((double) present / allRecords.size()) * 100.0;
         }
 
         // Students by department
@@ -106,12 +109,14 @@ public class DashboardService {
             Optional<StudentProfile> studentProfile = studentProfileRepository.findByUserId(alert.getStudent().getId());
             if (studentProfile.isPresent()) {
                 StudentProfile student = studentProfile.get();
-                boolean matches = assignments.stream().anyMatch(a ->
-                        a.getSection().getId().equals(student.getSection().getId()) &&
-                        a.getSubject().getId().equals(alert.getSubject().getId())
-                );
-                if (matches) {
-                    alertsCount++;
+                if (student.getSection() != null) {
+                    boolean matches = assignments.stream().anyMatch(a ->
+                            a.getSection().getId().equals(student.getSection().getId()) &&
+                            a.getSubject().getId().equals(alert.getSubject().getId())
+                    );
+                    if (matches) {
+                        alertsCount++;
+                    }
                 }
             }
         }
@@ -128,7 +133,7 @@ public class DashboardService {
 
         // 4. Attendance Summary
         double avgAttendance = 100.0;
-        List<Attendance> records = allAttendanceForFaculty(assignments);
+        List<AttendanceRecord> records = allAttendanceForFaculty(assignments);
         if (!records.isEmpty()) {
             long present = records.stream().filter(r -> "PRESENT".equalsIgnoreCase(r.getStatus())).count();
             avgAttendance = ((double) present / records.size()) * 100.0;
@@ -153,15 +158,17 @@ public class DashboardService {
         var analytics = attendanceService.getStudentAnalytics(studentUserId);
 
         // 2. Assignments due
-        List<Assignment> sectionAssignments = assignmentRepository.findBySectionId(profile.getSection().getId());
-        List<Submission> studentSubmissions = submissionRepository.findByStudentId(studentUserId);
-
         long dueAssignments = 0;
-        for (Assignment assignment : sectionAssignments) {
-            boolean submitted = studentSubmissions.stream()
-                    .anyMatch(s -> s.getAssignment().getId().equals(assignment.getId()) && !"PENDING".equalsIgnoreCase(s.getStatus()));
-            if (!submitted && assignment.getDeadline().isAfter(LocalDateTime.now())) {
-                dueAssignments++;
+        if (profile.getSection() != null) {
+            List<Assignment> sectionAssignments = assignmentRepository.findBySectionId(profile.getSection().getId());
+            List<Submission> studentSubmissions = submissionRepository.findByStudentId(studentUserId);
+
+            for (Assignment assignment : sectionAssignments) {
+                boolean submitted = studentSubmissions.stream()
+                        .anyMatch(s -> s.getAssignment().getId().equals(assignment.getId()) && !"PENDING".equalsIgnoreCase(s.getStatus()));
+                if (!submitted && assignment.getDeadline().isAfter(LocalDateTime.now())) {
+                    dueAssignments++;
+                }
             }
         }
 
@@ -190,12 +197,12 @@ public class DashboardService {
         return metrics;
     }
 
-    private List<Attendance> allAttendanceForFaculty(List<FacultySubjectSection> assignments) {
-        List<Attendance> list = new ArrayList<>();
+    private List<AttendanceRecord> allAttendanceForFaculty(List<FacultySubjectSection> assignments) {
+        List<AttendanceRecord> list = new ArrayList<>();
         for (FacultySubjectSection assignment : assignments) {
             List<StudentProfile> students = studentProfileRepository.findBySectionId(assignment.getSection().getId());
             for (StudentProfile student : students) {
-                list.addAll(attendanceRepository.findByStudentIdAndSubjectId(student.getUser().getId(), assignment.getSubject().getId()));
+                list.addAll(attendanceRecordRepository.findByStudentIdAndAttendanceSubjectId(student.getUser().getId(), assignment.getSubject().getId()));
             }
         }
         return list;

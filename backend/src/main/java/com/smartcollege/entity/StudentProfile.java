@@ -48,6 +48,10 @@ public class StudentProfile {
     @JoinColumn(name = "academic_year_id")
     private AcademicYear academicYear;
 
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "course_id")
+    private Course course;
+
     private LocalDate dob;
     private String gender;
     private String address;
@@ -57,6 +61,9 @@ public class StudentProfile {
 
     public StudentProfile() {
     }
+
+    public Course getCourse() { return course; }
+    public void setCourse(Course course) { this.course = course; }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

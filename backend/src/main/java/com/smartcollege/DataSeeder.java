@@ -3,19 +3,22 @@ package com.smartcollege;
 import com.smartcollege.entity.*;
 import com.smartcollege.repository.*;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
-
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 
 @Component
+// Demo data is only seeded when explicitly enabled (app.seed-demo-data=true).
+// Production defaults this to false so no demo accounts/data are created.
+@ConditionalOnProperty(name = "app.seed-demo-data", havingValue = "true")
 public class DataSeeder implements CommandLineRunner {
-
 
     private final UserRepository userRepository;
     private final StudentProfileRepository studentProfileRepository;
@@ -25,9 +28,11 @@ public class DataSeeder implements CommandLineRunner {
     private final SemesterRepository semesterRepository;
     private final AcademicYearRepository academicYearRepository;
     private final CourseRepository courseRepository;
+    private final SubjectRepository subjectRepository;
     private final FacultySubjectSectionRepository facultySubjectSectionRepository;
     private final AssignmentRepository assignmentRepository;
     private final AttendanceRepository attendanceRepository;
+    private final AttendanceRecordRepository attendanceRecordRepository;
     private final NoticeRepository noticeRepository;
     private final EventRepository eventRepository;
     private final PlacementRepository placementRepository;
@@ -44,9 +49,11 @@ public class DataSeeder implements CommandLineRunner {
                       SemesterRepository semesterRepository,
                       AcademicYearRepository academicYearRepository,
                       CourseRepository courseRepository,
+                      SubjectRepository subjectRepository,
                       FacultySubjectSectionRepository facultySubjectSectionRepository,
                       AssignmentRepository assignmentRepository,
                       AttendanceRepository attendanceRepository,
+                      AttendanceRecordRepository attendanceRecordRepository,
                       NoticeRepository noticeRepository,
                       EventRepository eventRepository,
                       PlacementRepository placementRepository,
@@ -62,9 +69,11 @@ public class DataSeeder implements CommandLineRunner {
         this.semesterRepository = semesterRepository;
         this.academicYearRepository = academicYearRepository;
         this.courseRepository = courseRepository;
+        this.subjectRepository = subjectRepository;
         this.facultySubjectSectionRepository = facultySubjectSectionRepository;
         this.assignmentRepository = assignmentRepository;
         this.attendanceRepository = attendanceRepository;
+        this.attendanceRecordRepository = attendanceRecordRepository;
         this.noticeRepository = noticeRepository;
         this.eventRepository = eventRepository;
         this.placementRepository = placementRepository;
@@ -90,14 +99,22 @@ public class DataSeeder implements CommandLineRunner {
     }
 
     private void seedDemoData() {
-        // Fetch or ensure departments, sections, semesters, academic years exist (seeded by Flyway, but fallback checks)
+        // Fetch or ensure departments, semesters, academic years exist
         Department cseDept = departmentRepository.findByCode("CSE")
                 .orElseGet(() -> departmentRepository.save(new Department(null, "Computer Science and Engineering", "CSE")));
+
+        // Seed Course (Degree Program)
+        Course beCseProgram = courseRepository.findByCode("BE-CSE")
+                .orElseGet(() -> courseRepository.save(new Course(null, "Bachelor of Engineering in Computer Science & Engineering", "BE-CSE", cseDept)));
         
         Section secA = sectionRepository.findByDepartmentId(cseDept.getId()).stream()
                 .filter(s -> "Section A".equalsIgnoreCase(s.getName()))
                 .findFirst()
-                .orElseGet(() -> sectionRepository.save(new Section(null, "Section A", cseDept)));
+                .orElseGet(() -> {
+                    Section newSec = new Section(null, "Section A", cseDept);
+                    newSec.setCourse(beCseProgram);
+                    return sectionRepository.save(newSec);
+                });
 
         Semester sem1 = semesterRepository.findByNumber(1)
                 .orElseGet(() -> semesterRepository.save(new Semester(null, "Semester 1", 1, true)));
@@ -112,13 +129,13 @@ public class DataSeeder implements CommandLineRunner {
                     return academicYearRepository.save(newAy);
                 });
 
-        // 1. Create Courses (Subjects)
-        Course dsCourse = courseRepository.findByCode("CSE301")
-                .orElseGet(() -> courseRepository.save(new Course(null, "Data Structures and Algorithms", "CSE301", cseDept, sem1)));
-        Course mlCourse = courseRepository.findByCode("CSE302")
-                .orElseGet(() -> courseRepository.save(new Course(null, "Machine Learning Basics", "CSE302", cseDept, sem1)));
+        // 1. Create Subjects (Data Structures, Machine Learning)
+        Subject dsSubject = subjectRepository.findByCode("CSE301")
+                .orElseGet(() -> subjectRepository.save(new Subject(null, "Data Structures and Algorithms", "CSE301", 4, sem1, beCseProgram)));
+        Subject mlSubject = subjectRepository.findByCode("CSE302")
+                .orElseGet(() -> subjectRepository.save(new Subject(null, "Machine Learning Basics", "CSE302", 3, sem1, beCseProgram)));
 
-        // 2. Create Faculty
+        // 2. Create Faculty Users & Profiles
         User faculty1User = new User(null, "Dr. Alan Turing", "alan@college.com", passwordEncoder.encode("password"), Role.FACULTY);
         User faculty2User = new User(null, "Dr. Grace Hopper", "grace@college.com", passwordEncoder.encode("password"), Role.FACULTY);
         userRepository.saveAll(List.of(faculty1User, faculty2User));
@@ -144,8 +161,8 @@ public class DataSeeder implements CommandLineRunner {
         facultyProfileRepository.save(fp2);
 
         // 3. Assign Faculty to Subject & Section
-        facultySubjectSectionRepository.save(new FacultySubjectSection(faculty1User, dsCourse, secA));
-        facultySubjectSectionRepository.save(new FacultySubjectSection(faculty2User, mlCourse, secA));
+        facultySubjectSectionRepository.save(new FacultySubjectSection(faculty1User, dsSubject, secA));
+        facultySubjectSectionRepository.save(new FacultySubjectSection(faculty2User, mlSubject, secA));
 
         // 4. Create Students
         List<User> studentUsers = new ArrayList<>();
@@ -167,6 +184,7 @@ public class DataSeeder implements CommandLineRunner {
             sp.setSection(secA);
             sp.setSemester(sem1);
             sp.setAcademicYear(ay);
+            sp.setCourse(beCseProgram);
             sp.setDob(LocalDate.of(2005, 1, 1).plusDays(i));
             sp.setGender(i % 2 == 0 ? "MALE" : "FEMALE");
             sp.setAddress("Street " + i + ", Neon City");
@@ -176,9 +194,9 @@ public class DataSeeder implements CommandLineRunner {
         }
 
         // 5. Create Assignments
-        Assignment a1 = new Assignment(null, "Data Structures Project", "Implement a Red-Black Tree in Java.", LocalDateTime.now().plusDays(5), dsCourse, secA, faculty1User);
-        Assignment a2 = new Assignment(null, "Lexical Analyzer", "Write a basic scanner for compiler design.", LocalDateTime.now().plusDays(3), dsCourse, secA, faculty2User);
-        Assignment a3 = new Assignment(null, "Machine Learning Regression", "Linear regression coding assignment.", LocalDateTime.now().plusDays(7), mlCourse, secA, faculty1User);
+        Assignment a1 = new Assignment(null, "Data Structures Project", "Implement a Red-Black Tree in Java.", LocalDateTime.now().plusDays(5), dsSubject, secA, faculty1User, null);
+        Assignment a2 = new Assignment(null, "Lexical Analyzer", "Write a basic scanner for compiler design.", LocalDateTime.now().plusDays(3), dsSubject, secA, faculty2User, null);
+        Assignment a3 = new Assignment(null, "Machine Learning Regression", "Linear regression coding assignment.", LocalDateTime.now().plusDays(7), mlSubject, secA, faculty1User, null);
         assignmentRepository.saveAll(List.of(a1, a2, a3));
 
         // 6. Create Notices
@@ -196,47 +214,45 @@ public class DataSeeder implements CommandLineRunner {
         Placement p2 = new Placement(null, "Microsoft", "SDE-1", "Package: 25 LPA", "CGPA > 8.5", LocalDateTime.now().plusDays(20));
         placementRepository.saveAll(List.of(p1, p2));
 
-        // 9. Create Attendance (historically 5 dates - present/absent mix)
-        // Give Student 1 low attendance (<35%) to trigger the alert system for testing!
-        for (int i = 0; i < studentUsers.size(); i++) {
-            User student = studentUsers.get(i);
-            for (int day = 1; day <= 6; day++) {
+        // 9. Create Attendance historical lectures & records
+        // Seed 6 date sessions for CSE301, Section A
+        for (int day = 1; day <= 6; day++) {
+            Attendance session = new Attendance();
+            session.setSubject(dsSubject);
+            session.setSection(secA);
+            session.setFaculty(faculty1User);
+            session.setDate(LocalDate.now().minusDays(day));
+            session.setTime(LocalTime.of(9, 0));
+            attendanceRepository.save(session);
+
+            for (int i = 0; i < studentUsers.size(); i++) {
                 String status;
                 if (i == 0) {
-                    // Student 1 has only 1 PRESENT out of 6 classes (16.6% attendance) to trigger low attendance alerts
+                    // Student 1 has low attendance (1/6 = 16.6% to trigger parent alerts)
                     status = (day == 1) ? "PRESENT" : "ABSENT";
                 } else {
-                    // Others have 4/6 or 5/6 PRESENT
                     status = (day % 3 == 0) ? "ABSENT" : "PRESENT";
                 }
-                Attendance att = new Attendance(null, student, dsCourse, LocalDate.now().minusDays(day), status);
-                attendanceRepository.save(att);
-            }
-            // Evaluate student alert manually
-            // Wait, this will run the alert logic immediately upon seeding!
-            try {
-                // Seeding alert evaluation
-                // Fetch student overall and trigger alert
-                // Calculate and evaluate
-                long totalCount = 6;
-                long presentCount = (i == 0) ? 1 : 4;
-                double percentage = ((double) presentCount / totalCount) * 100.0;
-                if (percentage < 35.0) {
-                    Alert alert = new Alert();
-                    alert.setStudent(student);
-                    alert.setSubject(dsCourse);
-                    alert.setAttendancePercentage(percentage);
-                    alert.setStatus("PENDING");
-                    alert.setFacultyNotified(true);
-                    alert.setWarningSent(false);
-                    alert.setParentSmsSent(false);
-                    alert.setParentCallInitiated(false);
-                    alertRepository.save(alert);
-                }
-            } catch (Exception e) {
-                System.err.println("Failed to pre-evaluate student alert: " + e.getMessage());
+
+                AttendanceRecord ar = new AttendanceRecord();
+                ar.setAttendance(session);
+                ar.setStudent(studentUsers.get(i));
+                ar.setStatus(status);
+                attendanceRecordRepository.save(ar);
             }
         }
+
+        // Trigger Alert for Defaulter Student 1
+        Alert alert = new Alert();
+        alert.setStudent(studentUsers.get(0));
+        alert.setSubject(dsSubject);
+        alert.setAttendancePercentage(16.67);
+        alert.setStatus("PENDING");
+        alert.setFacultyNotified(true);
+        alert.setWarningSent(false);
+        alert.setParentSmsSent(false);
+        alert.setParentCallInitiated(false);
+        alertRepository.save(alert);
 
         // 10. Chat Messages
         ChatMessage msg1 = new ChatMessage(null, String.valueOf(faculty1User.getId()), faculty1User.getName(), "Welcome to the new semester!", LocalDateTime.now().minusHours(2), secA);
@@ -244,9 +260,9 @@ public class DataSeeder implements CommandLineRunner {
         chatMessageRepository.saveAll(List.of(msg1, msg2));
 
         // 11. Submissions
-        Submission sub1 = new Submission(null, studentUsers.get(0), a1, "SUBMITTED", LocalDateTime.now().minusDays(1), "A-", "Good implementation.");
-        Submission sub2 = new Submission(null, studentUsers.get(1), a1, "SUBMITTED", LocalDateTime.now().minusHours(5), "A", "Clean code.");
-        Submission sub3 = new Submission(null, studentUsers.get(2), a2, "PENDING", null, null, null);
+        Submission sub1 = new Submission(null, studentUsers.get(0), a1, "SUBMITTED", LocalDateTime.now().minusDays(1), "A-", "Good implementation.", null);
+        Submission sub2 = new Submission(null, studentUsers.get(1), a1, "SUBMITTED", LocalDateTime.now().minusHours(5), "A", "Clean code.", null);
+        Submission sub3 = new Submission(null, studentUsers.get(2), a2, "PENDING", null, null, null, null);
         submissionRepository.saveAll(List.of(sub1, sub2, sub3));
 
         System.out.println("Demo Data Seeding Complete!");

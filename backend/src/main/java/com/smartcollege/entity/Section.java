@@ -17,6 +17,10 @@ public class Section {
     @JoinColumn(name = "department_id", nullable = false)
     private Department department;
 
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "course_id")
+    private Course course;
+
     public Section() {
     }
 
@@ -24,6 +28,13 @@ public class Section {
         this.id = id;
         this.name = name;
         this.department = department;
+    }
+
+    public Section(Long id, String name, Department department, Course course) {
+        this.id = id;
+        this.name = name;
+        this.department = department;
+        this.course = course;
     }
 
     public Long getId() { return id; }
@@ -34,4 +45,7 @@ public class Section {
 
     public Department getDepartment() { return department; }
     public void setDepartment(Department department) { this.department = department; }
+
+    public Course getCourse() { return course; }
+    public void setCourse(Course course) { this.course = course; }
 }

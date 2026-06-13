@@ -4,12 +4,14 @@ import com.smartcollege.dto.AttendanceAnalyticsDTO;
 import com.smartcollege.dto.AttendanceRecordDTO;
 import com.smartcollege.dto.AttendanceSubmitDTO;
 import com.smartcollege.entity.*;
+import com.smartcollege.exception.BadRequestException;
 import com.smartcollege.exception.ResourceNotFoundException;
 import com.smartcollege.repository.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,99 +22,129 @@ import java.util.stream.Collectors;
 public class AttendanceService {
 
     private final AttendanceRepository attendanceRepository;
+    private final AttendanceRecordRepository attendanceRecordRepository;
     private final StudentProfileRepository studentProfileRepository;
-    private final CourseRepository courseRepository;
+    private final SubjectRepository subjectRepository;
     private final SectionRepository sectionRepository;
     private final UserRepository userRepository;
+    private final FacultySubjectSectionRepository facultySubjectSectionRepository;
     private final AlertService alertService;
     private final AuditLogService auditLogService;
 
     public AttendanceService(AttendanceRepository attendanceRepository,
+                             AttendanceRecordRepository attendanceRecordRepository,
                              StudentProfileRepository studentProfileRepository,
-                             CourseRepository courseRepository,
+                             SubjectRepository subjectRepository,
                              SectionRepository sectionRepository,
                              UserRepository userRepository,
+                             FacultySubjectSectionRepository facultySubjectSectionRepository,
                              AlertService alertService,
                              AuditLogService auditLogService) {
         this.attendanceRepository = attendanceRepository;
+        this.attendanceRecordRepository = attendanceRecordRepository;
         this.studentProfileRepository = studentProfileRepository;
-        this.courseRepository = courseRepository;
+        this.subjectRepository = subjectRepository;
         this.sectionRepository = sectionRepository;
         this.userRepository = userRepository;
+        this.facultySubjectSectionRepository = facultySubjectSectionRepository;
         this.alertService = alertService;
         this.auditLogService = auditLogService;
     }
 
-    public List<Attendance> getAllAttendance() {
-        return attendanceRepository.findAll();
+    public List<AttendanceRecord> getAllAttendanceRecords() {
+        return attendanceRecordRepository.findAll();
     }
 
-    public List<Attendance> getStudentAttendance(Long studentUserId) {
-        return attendanceRepository.findByStudentId(studentUserId);
+    public List<AttendanceRecord> getStudentAttendanceRecords(Long studentUserId) {
+        return attendanceRecordRepository.findByStudentId(studentUserId);
     }
 
-    public List<Attendance> getAttendanceBySectionSubjectAndDate(Long sectionId, Long subjectId, LocalDate date) {
-        // Fetch students in this section
-        List<StudentProfile> studentsInSection = studentProfileRepository.findBySectionId(sectionId);
-        List<Long> studentUserIds = studentsInSection.stream()
-                .map(sp -> sp.getUser().getId())
-                .collect(Collectors.toList());
+    // Verify faculty has permission to access subject + section
+    public void verifyFacultyAccess(Long facultyUserId, Long subjectId, Long sectionId) {
+        User user = userRepository.findById(facultyUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        if (user.getRole() == Role.ADMIN) {
+            return; // Admins have full access
+        }
+        boolean assigned = facultySubjectSectionRepository.findByFacultyId(facultyUserId).stream()
+                .anyMatch(a -> a.getSubject().getId().equals(subjectId) && a.getSection().getId().equals(sectionId));
+        if (!assigned) {
+            throw new BadRequestException("Access Denied: You are not assigned to this subject and section!");
+        }
+    }
 
-        // Fetch attendance records for this subject and date
-        List<Attendance> attendanceRecords = attendanceRepository.findBySubjectIdAndDate(subjectId, date);
-
-        // Filter and return only records belonging to students of this section
-        return attendanceRecords.stream()
-                .filter(a -> studentUserIds.contains(a.getStudent().getId()))
-                .collect(Collectors.toList());
+    public List<AttendanceRecord> getAttendanceBySectionSubjectAndDate(Long sectionId, Long subjectId, LocalDate date) {
+        Optional<Attendance> sessionOpt = attendanceRepository.findBySubjectIdAndSectionIdAndDate(subjectId, sectionId, date);
+        if (sessionOpt.isEmpty()) {
+            // No session conducted yet, return empty list
+            return java.util.Collections.emptyList();
+        }
+        return attendanceRecordRepository.findByAttendanceId(sessionOpt.get().getId());
     }
 
     @Transactional
-    public List<Attendance> submitAttendance(AttendanceSubmitDTO dto) {
-        Course subject = courseRepository.findById(dto.getSubjectId())
+    public List<AttendanceRecord> submitAttendance(AttendanceSubmitDTO dto, Long facultyUserId) {
+        // Enforce faculty security
+        verifyFacultyAccess(facultyUserId, dto.getSubjectId(), dto.getSectionId());
+
+        Subject subject = subjectRepository.findById(dto.getSubjectId())
                 .orElseThrow(() -> new ResourceNotFoundException("Subject not found"));
         
         Section section = sectionRepository.findById(dto.getSectionId())
                 .orElseThrow(() -> new ResourceNotFoundException("Section not found"));
 
-        List<Attendance> savedRecords = java.util.Arrays.asList();
-        savedRecords = new java.util.ArrayList<>();
+        User faculty = userRepository.findById(facultyUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("Faculty user not found"));
 
-        for (AttendanceRecordDTO record : dto.getRecords()) {
-            User student = userRepository.findById(record.getStudentId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Student user not found: " + record.getStudentId()));
+        // 1. Get or Create Session
+        Attendance session = attendanceRepository.findBySubjectIdAndSectionIdAndDate(dto.getSubjectId(), dto.getSectionId(), dto.getDate())
+                .orElseGet(() -> {
+                    Attendance newSession = new Attendance();
+                    newSession.setSubject(subject);
+                    newSession.setSection(section);
+                    newSession.setFaculty(faculty);
+                    newSession.setDate(dto.getDate());
+                    newSession.setTime(LocalTime.now());
+                    return attendanceRepository.save(newSession);
+                });
 
-            Optional<Attendance> existing = attendanceRepository.findByStudentIdAndSubjectIdAndDate(
-                    record.getStudentId(), dto.getSubjectId(), dto.getDate()
+        List<AttendanceRecord> savedRecords = new java.util.ArrayList<>();
+
+        // 2. Submit / Update Records for each student
+        for (AttendanceRecordDTO recordDTO : dto.getRecords()) {
+            User student = userRepository.findById(recordDTO.getStudentId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Student user not found: " + recordDTO.getStudentId()));
+
+            Optional<AttendanceRecord> existing = attendanceRecordRepository.findByStudentIdAndAttendanceId(
+                    recordDTO.getStudentId(), session.getId()
             );
 
-            Attendance attendance;
+            AttendanceRecord record;
             if (existing.isPresent()) {
-                attendance = existing.get();
-                attendance.setStatus(record.getStatus().toUpperCase());
+                record = existing.get();
+                record.setStatus(recordDTO.getStatus().toUpperCase());
             } else {
-                attendance = new Attendance();
-                attendance.setStudent(student);
-                attendance.setSubject(subject);
-                attendance.setDate(dto.getDate());
-                attendance.setStatus(record.getStatus().toUpperCase());
+                record = new AttendanceRecord();
+                record.setAttendance(session);
+                record.setStudent(student);
+                record.setStatus(recordDTO.getStatus().toUpperCase());
             }
 
-            Attendance saved = attendanceRepository.save(attendance);
+            AttendanceRecord saved = attendanceRecordRepository.save(record);
             savedRecords.add(saved);
 
-            // Re-evaluate alert thresholds after updating attendance record
-            alertService.evaluateAttendanceAlert(record.getStudentId(), dto.getSubjectId());
+            // Re-evaluate alert thresholds after marking attendance
+            alertService.evaluateAttendanceAlert(recordDTO.getStudentId(), dto.getSubjectId());
         }
 
         auditLogService.log("FACULTY", "ATTENDANCE_SUBMITTED", 
-                "Marked attendance for Subject: " + subject.getCode() + ", Section: " + section.getName() + " on " + dto.getDate(), null);
+                "Marked attendance for Subject: " + subject.getCode() + ", Section: " + section.getName() + " on " + dto.getDate(), faculty.getEmail());
 
         return savedRecords;
     }
 
     public AttendanceAnalyticsDTO getStudentAnalytics(Long studentUserId) {
-        List<Attendance> records = attendanceRepository.findByStudentId(studentUserId);
+        List<AttendanceRecord> records = attendanceRecordRepository.findByStudentId(studentUserId);
         int total = records.size();
         if (total == 0) {
             return new AttendanceAnalyticsDTO(0, 0, 0, 100.0, new HashMap<>());
@@ -123,12 +155,12 @@ public class AttendanceService {
         double overallPercentage = ((double) present / total) * 100.0;
 
         // Group by subject and calculate percentage
-        Map<Course, List<Attendance>> groupedBySubject = records.stream()
-                .collect(Collectors.groupingBy(Attendance::getSubject));
+        Map<Subject, List<AttendanceRecord>> groupedBySubject = records.stream()
+                .collect(Collectors.groupingBy(r -> r.getAttendance().getSubject()));
 
         Map<String, Double> subjectWisePercentage = new HashMap<>();
-        for (Map.Entry<Course, List<Attendance>> entry : groupedBySubject.entrySet()) {
-            List<Attendance> subRecords = entry.getValue();
+        for (Map.Entry<Subject, List<AttendanceRecord>> entry : groupedBySubject.entrySet()) {
+            List<AttendanceRecord> subRecords = entry.getValue();
             long subTotal = subRecords.size();
             long subPresent = subRecords.stream().filter(r -> "PRESENT".equalsIgnoreCase(r.getStatus())).count();
             double subPercent = ((double) subPresent / subTotal) * 100.0;

@@ -4,6 +4,7 @@ import com.smartcollege.dto.FacultyProfileDTO;
 import com.smartcollege.dto.StudentProfileDTO;
 import com.smartcollege.entity.*;
 import com.smartcollege.service.AdminService;
+import com.smartcollege.service.AuditLogService;
 import com.smartcollege.service.FacultyService;
 import com.smartcollege.service.StudentService;
 import jakarta.validation.Valid;
@@ -21,13 +22,22 @@ public class AdminController {
     private final AdminService adminService;
     private final StudentService studentService;
     private final FacultyService facultyService;
+    private final AuditLogService auditLogService;
 
     public AdminController(AdminService adminService,
                            StudentService studentService,
-                           FacultyService facultyService) {
+                           FacultyService facultyService,
+                           AuditLogService auditLogService) {
         this.adminService = adminService;
         this.studentService = studentService;
         this.facultyService = facultyService;
+        this.auditLogService = auditLogService;
+    }
+
+    // --- Audit Logs ---
+    @GetMapping("/audit-logs")
+    public ResponseEntity<List<AuditLog>> getAuditLogs() {
+        return ResponseEntity.ok(auditLogService.getAllLogs());
     }
 
     // --- College Management ---
@@ -129,13 +139,13 @@ public class AdminController {
     }
 
     @PostMapping("/sections")
-    public ResponseEntity<Section> createSection(@RequestParam Long departmentId, @RequestBody Section sec) {
-        return ResponseEntity.ok(adminService.createSection(departmentId, sec));
+    public ResponseEntity<Section> createSection(@RequestParam Long departmentId, @RequestParam Long courseId, @RequestBody Section sec) {
+        return ResponseEntity.ok(adminService.createSection(departmentId, courseId, sec));
     }
 
     @PutMapping("/sections/{id}")
-    public ResponseEntity<Section> updateSection(@PathVariable Long id, @RequestParam Long departmentId, @RequestBody Section sec) {
-        return ResponseEntity.ok(adminService.updateSection(id, departmentId, sec));
+    public ResponseEntity<Section> updateSection(@PathVariable Long id, @RequestParam Long departmentId, @RequestParam Long courseId, @RequestBody Section sec) {
+        return ResponseEntity.ok(adminService.updateSection(id, departmentId, courseId, sec));
     }
 
     @DeleteMapping("/sections/{id}")
@@ -220,5 +230,72 @@ public class AdminController {
     public ResponseEntity<Void> removeAllocation(@PathVariable Long id) {
         facultyService.removeFacultyAssignment(id);
         return ResponseEntity.ok().build();
+    }
+
+    // --- Course (Program) Management Endpoints ---
+    @GetMapping("/courses")
+    public ResponseEntity<List<Course>> getAllCourses() {
+        return ResponseEntity.ok(adminService.getAllCourses());
+    }
+
+    @PostMapping("/courses")
+    public ResponseEntity<Course> createCourse(@RequestParam Long departmentId, @RequestBody Course course) {
+        return ResponseEntity.ok(adminService.createCourse(departmentId, course));
+    }
+
+    @PutMapping("/courses/{id}")
+    public ResponseEntity<Course> updateCourse(@PathVariable Long id, @RequestParam Long departmentId, @RequestBody Course course) {
+        return ResponseEntity.ok(adminService.updateCourse(id, departmentId, course));
+    }
+
+    @DeleteMapping("/courses/{id}")
+    public ResponseEntity<Void> deleteCourse(@PathVariable Long id) {
+        adminService.deleteCourse(id);
+        return ResponseEntity.ok().build();
+    }
+
+    // --- Subject Management Endpoints ---
+    @GetMapping("/subjects")
+    public ResponseEntity<List<Subject>> getAllSubjects() {
+        return ResponseEntity.ok(adminService.getAllSubjects());
+    }
+
+    @GetMapping("/subjects/course/{courseId}")
+    public ResponseEntity<List<Subject>> getSubjectsByCourse(@PathVariable Long courseId) {
+        return ResponseEntity.ok(adminService.getSubjectsByCourse(courseId));
+    }
+
+    @PostMapping("/subjects")
+    public ResponseEntity<Subject> createSubject(@RequestParam Long semesterId, @RequestParam Long courseId, @RequestBody Subject subject) {
+        return ResponseEntity.ok(adminService.createSubject(semesterId, courseId, subject));
+    }
+
+    @PutMapping("/subjects/{id}")
+    public ResponseEntity<Subject> updateSubject(@PathVariable Long id, @RequestParam Long semesterId, @RequestParam Long courseId, @RequestBody Subject subject) {
+        return ResponseEntity.ok(adminService.updateSubject(id, semesterId, courseId, subject));
+    }
+
+    @DeleteMapping("/subjects/{id}")
+    public ResponseEntity<Void> deleteSubject(@PathVariable Long id) {
+        adminService.deleteSubject(id);
+        return ResponseEntity.ok().build();
+    }
+
+    // --- Faculty Activation/Disable ---
+    @PostMapping("/faculties/{id}/status")
+    public ResponseEntity<Void> setFacultyStatus(@PathVariable Long id, @RequestParam Boolean enabled) {
+        facultyService.setFacultyStatus(id, enabled);
+        return ResponseEntity.ok().build();
+    }
+
+    // --- Bulk Student File Upload Importer Preview ---
+    @PostMapping("/students/import/preview")
+    public ResponseEntity<List<StudentProfileDTO>> previewImportStudents(@RequestParam("file") org.springframework.web.multipart.MultipartFile file) {
+        try (java.io.InputStream is = file.getInputStream()) {
+            List<StudentProfileDTO> previewData = studentService.parseImportFile(is, file.getOriginalFilename());
+            return ResponseEntity.ok(previewData);
+        } catch (java.io.IOException e) {
+            throw new com.smartcollege.exception.BadRequestException("Failed to read uploaded file: " + e.getMessage());
+        }
     }
 }
